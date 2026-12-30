@@ -1,23 +1,55 @@
-import nodemailer from 'nodemailer';
-
-const host = process.env.SMTP_HOST || 'smtp.hostinger.com';
-const port = parseInt(process.env.SMTP_PORT || '587', 10);
-const secure = process.env.SMTP_SECURE === 'true';
-const user = process.env.SMTP_USER || 'hi@groupfund.eu';
-const pass = process.env.SMTP_PASSWORD || 'U6kvsxhn9!';
-const fromEmail = process.env.SMTP_FROM_EMAIL || 'hi@groupfund.eu';
-const fromName = process.env.SMTP_FROM_NAME || 'GroupFund';
 const appUrl = process.env.APP_URL || 'https://pang.deploynext.com';
 
-const transporter = nodemailer.createTransport({
-  host,
-  port,
-  secure,
-  auth: {
-    user,
-    pass,
-  },
-});
+interface SendEmailPayload {
+  to: string;
+  name?: string;
+  subject: string;
+  html: string;
+  text: string;
+  category?: string;
+}
+
+async function sendEmailViaProcessor({
+  to,
+  name,
+  subject,
+  html,
+  text,
+  category = 'pang',
+}: SendEmailPayload): Promise<{ id: string; status: string; createdAt: string }> {
+  const serviceUrl = process.env.EMAIL_PROCESSOR_URL;
+  const apiKey = process.env.EMAIL_PROCESSOR_KEY;
+
+  if (!serviceUrl || !apiKey) {
+    throw new Error(
+      'Email processor configuration missing: EMAIL_PROCESSOR_URL and EMAIL_PROCESSOR_KEY must be set in environment variables.'
+    );
+  }
+
+  const baseUrl = serviceUrl.replace(/\/+$/, '');
+  const response = await fetch(`${baseUrl}/jobs`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      to,
+      ...(name ? { name } : {}),
+      subject,
+      html,
+      text,
+      category,
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Email processor microservice error (HTTP ${response.status}): ${errText}`);
+  }
+
+  return await response.json();
+}
 
 export interface SendInviteEmailOptions {
   recipientEmail: string;
@@ -97,7 +129,7 @@ export async function sendGroupInvitationEmail(options: SendInviteEmailOptions) 
       </p>
     </div>
     <div class="footer">
-      <p>Sent by GroupFund Mail (${fromEmail}) on behalf of ${inviterName}.</p>
+      <p>Sent by Pang on behalf of ${inviterName}.</p>
       <p><a href="${appUrl}">${appUrl}</a></p>
     </div>
   </div>
@@ -114,20 +146,21 @@ ${isNewUser ? 'Complete your registration here:' : 'Log in to view expenses here
 ${targetUrl}
 
 --
-Sent by GroupFund Mail (${fromEmail})
+Sent by Pang
   `;
 
   try {
-    const info = await transporter.sendMail({
-      from: `"${fromName}" <${fromEmail}>`,
+    const result = await sendEmailViaProcessor({
       to: recipientEmail,
+      name: recipientName,
       subject,
       text: textContent,
       html: htmlContent,
+      category: 'pang-group-invitation',
     });
 
-    console.log(`[Email] Invitation sent to ${recipientEmail} for group "${groupName}":`, info.messageId);
-    return { success: true, messageId: info.messageId };
+    console.log(`[Email] Invitation enqueued for ${recipientEmail} for group "${groupName}":`, result.id);
+    return { success: true, messageId: result.id };
   } catch (err: any) {
     console.error(`[Email Error] Failed to send invitation to ${recipientEmail}:`, err);
     return { success: false, error: err.message };
@@ -196,7 +229,7 @@ export async function sendPasswordResetEmail(options: SendPasswordResetEmailOpti
       </p>
     </div>
     <div class="footer">
-      <p>Sent by GroupFund Mail (${fromEmail}) on behalf of Pang.</p>
+      <p>Sent by Pang.</p>
       <p><a href="${appUrl}">${appUrl}</a></p>
     </div>
   </div>
@@ -214,19 +247,20 @@ ${resetUrl}
 If you did not request this, please ignore this email.
 
 --
-Sent by GroupFund Mail (${fromEmail})
+Sent by Pang
   `;
 
   try {
-    const info = await transporter.sendMail({
-      from: `"${fromName}" <${fromEmail}>`,
+    const result = await sendEmailViaProcessor({
       to: recipientEmail,
+      name: recipientName || undefined,
       subject,
       text: textContent,
       html: htmlContent,
+      category: 'pang-password-reset',
     });
-    console.log(`[Email] Password reset sent to ${recipientEmail}:`, info.messageId);
-    return { success: true, messageId: info.messageId };
+    console.log(`[Email] Password reset enqueued for ${recipientEmail}:`, result.id);
+    return { success: true, messageId: result.id };
   } catch (err: any) {
     console.error(`[Email Error] Failed to send password reset to ${recipientEmail}:`, err);
     return { success: false, error: err.message };
@@ -292,7 +326,7 @@ export async function sendVerificationEmail(options: SendVerificationEmailOption
       </p>
     </div>
     <div class="footer">
-      <p>Sent by GroupFund Mail (${fromEmail}) on behalf of Pang.</p>
+      <p>Sent by Pang.</p>
       <p><a href="${appUrl}">${appUrl}</a></p>
     </div>
   </div>
@@ -307,22 +341,22 @@ Welcome to Pang! Please verify your email address (${recipientEmail}) by visitin
 ${verifyUrl}
 
 --
-Sent by GroupFund Mail (${fromEmail})
+Sent by Pang
   `;
 
   try {
-    const info = await transporter.sendMail({
-      from: `"${fromName}" <${fromEmail}>`,
+    const result = await sendEmailViaProcessor({
       to: recipientEmail,
+      name: recipientName || undefined,
       subject,
       text: textContent,
       html: htmlContent,
+      category: 'pang-email-verification',
     });
-    console.log(`[Email] Verification email sent to ${recipientEmail}:`, info.messageId);
-    return { success: true, messageId: info.messageId };
+    console.log(`[Email] Verification email enqueued for ${recipientEmail}:`, result.id);
+    return { success: true, messageId: result.id };
   } catch (err: any) {
     console.error(`[Email Error] Failed to send verification email to ${recipientEmail}:`, err);
     return { success: false, error: err.message };
   }
 }
-

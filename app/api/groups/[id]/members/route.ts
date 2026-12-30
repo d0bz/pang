@@ -93,7 +93,7 @@ export async function POST(
       },
     });
 
-    // Send invitation email via SMTP
+    // Send invitation email via Postkontor email processor
     const isNewUser = isBrandNew || newMember.user.password === TEMPORARY_PLACEHOLDER;
     const emailResult = await sendGroupInvitationEmail({
       recipientEmail: newMember.user.email,
